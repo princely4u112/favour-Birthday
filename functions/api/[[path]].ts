@@ -578,17 +578,26 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         uploadedPhotoUrl = uploaded.url;
       }
 
-      const {error} = await supabase.from('messages').insert({
-        author_name: authorName,
-        relationship: relationship || null,
-        body: messageBody,
-        photo_url: uploadedPhotoUrl,
-        is_approved: false,
-      });
-      if (error) {
-        return jsonResponse({error: error.message}, 500);
+      const {data, error} = await supabase
+        .from('messages')
+        .insert({
+          author_name: authorName,
+          relationship: relationship || null,
+          body: messageBody,
+          photo_url: uploadedPhotoUrl,
+          is_approved: true,
+        })
+        .select(
+          'id, author_name, relationship, body, photo_url, is_approved, created_at',
+        )
+        .single();
+      if (error || !data) {
+        return jsonResponse(
+          {error: error?.message || 'Unable to save birthday message.'},
+          500,
+        );
       }
-      return jsonResponse({success: true}, 201);
+      return jsonResponse({success: true, message: data}, 201);
     }
 
     // GET /api/admin/status

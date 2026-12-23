@@ -125,6 +125,21 @@ export default function App() {
     }
   };
 
+  const handleMessageSubmitted = useCallback(
+    (newMessage?: BirthdayMessage) => {
+      if (newMessage && newMessage.is_approved) {
+        setMessages((prev) =>
+          prev.some((m) => m.id === newMessage.id)
+            ? prev
+            : [newMessage, ...prev],
+        );
+      } else {
+        loadPublicContent();
+      }
+    },
+    [loadPublicContent],
+  );
+
   if (showAdmin) {
     return (
       <AdminPanel
@@ -199,7 +214,10 @@ export default function App() {
           onRetry={loadPublicContent}
         />
 
-        <MessageForm nameInputRef={nameInputRef} />
+        <MessageForm
+          nameInputRef={nameInputRef}
+          onMessageSubmitted={handleMessageSubmitted}
+        />
       </main>
 
       <footer className="border-t border-[#E5DDD0] bg-[#F3EDE3]/60">

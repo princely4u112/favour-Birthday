@@ -601,7 +601,7 @@ export function createGuestbookApp(): express.Express {
     }
   });
 
-  // Public guest wish submission (always enters unapproved for admin moderation)
+  // Public guest wish submission (publishes immediately; admin can still edit/hide/delete)
   app.post('/api/messages', uploadJson, async (req: Request, res: Response) => {
     try {
       const bodyObj = (req.body ?? {}) as Record<string, unknown>;
@@ -654,35 +654,45 @@ export function createGuestbookApp(): express.Express {
         uploadedPhotoUrl = uploaded.url;
       }
 
+      let createdMessage: BirthdayMessage;
       if (supabaseAdmin) {
-        const {error} = await supabaseAdmin.from('messages').insert({
-          author_name: authorName,
-          relationship: relationship || null,
-          body: messageBody,
-          photo_url: uploadedPhotoUrl,
-          is_approved: false,
-        });
-        if (error) {
-          res.status(500).json({error: error.message});
+        const {data, error} = await supabaseAdmin
+          .from('messages')
+          .insert({
+            author_name: authorName,
+            relationship: relationship || null,
+            body: messageBody,
+            photo_url: uploadedPhotoUrl,
+            is_approved: true,
+          })
+          .select(
+            'id, author_name, relationship, body, photo_url, is_approved, created_at',
+          )
+          .single();
+        if (error || !data) {
+          res
+            .status(500)
+            .json({error: error?.message || 'Unable to save birthday message.'});
           return;
         }
+        createdMessage = data as BirthdayMessage;
       } else {
         const content = readContent();
-        const newWish: BirthdayMessage = {
+        createdMessage = {
           id: `msg-${crypto.randomUUID().slice(0, 8)}`,
           author_name: authorName,
           relationship: relationship || null,
           body: messageBody,
           photo_url: uploadedPhotoUrl,
-          is_approved: false,
+          is_approved: true,
           created_at: new Date().toISOString(),
           initial_hearts: 0,
         };
-        content.messages = [newWish, ...content.messages];
+        content.messages = [createdMessage, ...content.messages];
         writeContent(content);
       }
 
-      res.status(201).json({success: true});
+      res.status(201).json({success: true, message: createdMessage});
     } catch (err) {
       res.status(500).json({
         error:

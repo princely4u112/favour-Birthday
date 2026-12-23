@@ -6,7 +6,7 @@
 -- Supabase Dashboard -> SQL Editor -> New query -> Run
 --
 -- Tables created:
---   1. public.messages       (birthday wishes, moderated with is_approved)
+--   1. public.messages       (birthday wishes, published immediately; admin can edit/hide/delete)
 --   2. public.memories       (memory gallery photos & captions)
 --   3. public.site_settings  (hero portrait URL + server-only admin password hash)
 -- Storage bucket created:
@@ -25,7 +25,7 @@ create table if not exists public.messages (
   relationship text check (relationship is null or char_length(relationship) <= 80),
   body text not null check (char_length(trim(body)) > 0 and char_length(body) <= 800),
   photo_url text,
-  is_approved boolean not null default false,
+  is_approved boolean not null default true,
   created_at timestamptz not null default now()
 );
 
@@ -37,20 +37,21 @@ alter table public.messages enable row level security;
 -- Drop old policies if re-running this script
 drop policy if exists "Public can view approved birthday messages" on public.messages;
 drop policy if exists "Public can submit unapproved birthday messages" on public.messages;
+drop policy if exists "Public can submit birthday messages" on public.messages;
 
--- Guests can only read wishes that you have approved
+-- Guests can only read wishes that are published (is_approved = true)
 create policy "Public can view approved birthday messages"
   on public.messages
   for select
   to anon, authenticated
   using (is_approved = true);
 
--- Guests can submit new wishes, always entering as pending (is_approved = false)
-create policy "Public can submit unapproved birthday messages"
+-- Guests can submit new wishes which publish immediately (is_approved = true)
+create policy "Public can submit birthday messages"
   on public.messages
   for insert
   to anon, authenticated
-  with check (is_approved = false);
+  with check (is_approved = true);
 
 -- Note: Admin UPDATE/DELETE/APPROVE operations run strictly on your server
 -- using SUPABASE_SERVICE_ROLE_KEY (which bypasses RLS safely on the backend).

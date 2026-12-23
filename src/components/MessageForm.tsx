@@ -15,15 +15,20 @@ import {
 } from 'lucide-react';
 import {triggerCelebrationConfetti} from '@/src/lib/confetti';
 import {submitPublicMessage} from '@/src/lib/api';
+import type {BirthdayMessage} from '@/src/types/guestbook';
 
 interface MessageFormProps {
   nameInputRef?: RefObject<HTMLInputElement | null>;
+  onMessageSubmitted?: (message?: BirthdayMessage) => void;
 }
 
 const MAX_MESSAGE_LENGTH = 800;
 const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
 
-export function MessageForm({nameInputRef}: MessageFormProps) {
+export function MessageForm({
+  nameInputRef,
+  onMessageSubmitted,
+}: MessageFormProps) {
   const [authorName, setAuthorName] = useState('');
   const [relationship, setRelationship] = useState('');
   const [body, setBody] = useState('');
@@ -137,6 +142,7 @@ export function MessageForm({nameInputRef}: MessageFormProps) {
       }
 
       setIsSubmitted(true);
+      onMessageSubmitted?.(result.message);
       triggerCelebrationConfetti();
     } catch (err) {
       setFormError(
@@ -181,9 +187,10 @@ export function MessageForm({nameInputRef}: MessageFormProps) {
             </p>
             <p>
               <strong className="font-medium text-[#1E1B18]">
-                Reviewed before posting:
+                Live right away:
               </strong>{' '}
-              New wishes appear on the wall shortly after family approval.
+              Your wish appears immediately on the birthday message wall as soon
+              as you send it.
             </p>
           </div>
         </div>
@@ -201,16 +208,24 @@ export function MessageForm({nameInputRef}: MessageFormProps) {
                   Thank You for Celebrating Mom
                 </h3>
                 <p className="mx-auto mt-2.5 max-w-md text-sm leading-relaxed text-[#6E655D]">
-                  Your birthday wish for Favour Bassey has been received and will
-                  appear on the message wall shortly after approval.
+                  Your birthday wish for Favour Bassey is now live on the
+                  message wall.
                 </p>
-                <button
-                  type="button"
-                  onClick={resetForm}
-                  className="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#E5DDD0] bg-[#FBF8F3] px-5 py-2.5 text-sm font-medium text-[#1E1B18] transition-colors hover:border-[#B9913F] hover:bg-[#F3EDE3] focus-visible:outline-2 focus-visible:outline-[#B45344] cursor-pointer"
-                >
-                  Write Another Wish
-                </button>
+                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                  <a
+                    href="#wishes"
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#B45344] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#974235] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B45344]"
+                  >
+                    View on Message Wall
+                  </a>
+                  <button
+                    type="button"
+                    onClick={resetForm}
+                    className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-[#E5DDD0] bg-[#FBF8F3] px-5 py-2.5 text-sm font-medium text-[#1E1B18] transition-colors hover:border-[#B9913F] hover:bg-[#F3EDE3] focus-visible:outline-2 focus-visible:outline-[#B45344] cursor-pointer"
+                  >
+                    Write Another Wish
+                  </button>
+                </div>
               </div>
             ) : (
               <form onSubmit={handleSubmit} noValidate className="space-y-5">

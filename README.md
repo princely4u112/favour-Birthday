@@ -24,7 +24,7 @@ ADMIN_PASSCODE="choose-a-strong-admin-password"
 > Keep `SUPABASE_SERVICE_ROLE_KEY` and `ADMIN_PASSCODE` strictly on the server—never prefix them with `VITE_`.
 
 3. Open **SQL Editor** in your Supabase Dashboard and run the complete script in [`supabase/schema.sql`](./supabase/schema.sql). It creates:
-   - `public.messages` (birthday wishes, moderated with `is_approved`)
+   - `public.messages` (birthday wishes, published immediately; editable/hidable in the Admin Panel)
    - `public.memories` (memory gallery photos and captions)
    - `public.site_settings` (featured hero portrait URL + private server-only `admin_auth` password hash)
    - Row Level Security (RLS) policies on all three tables

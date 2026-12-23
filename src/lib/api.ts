@@ -56,7 +56,7 @@ export async function submitPublicMessage(payload: {
   body: string;
   company_website: string;
   photoFile: File | null;
-}): Promise<{success: boolean; error?: string}> {
+}): Promise<{success: boolean; message?: BirthdayMessage; error?: string}> {
   let photoDataUrl: string | null = null;
   if (payload.photoFile) {
     try {
@@ -83,11 +83,13 @@ export async function submitPublicMessage(payload: {
       photoDataUrl,
     }),
   });
-  const data = await parseJsonSafe<{success?: boolean}>(res);
+  const data = await parseJsonSafe<{success?: boolean; message?: BirthdayMessage}>(
+    res,
+  );
   if (!res.ok) {
     return {success: false, error: data.error || 'Could not send message.'};
   }
-  return {success: true};
+  return {success: true, message: data.message};
 }
 
 // --- Admin authentication endpoints (Bearer token kept strictly in React memory) ---

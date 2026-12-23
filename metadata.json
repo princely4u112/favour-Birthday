@@ -1,0 +1,6 @@
+{
+  "name": "Favour Bassey — Birthday Guestbook",
+  "description": "A warm birthday guestbook and memory gallery celebrating Favour Bassey with family wishes, shared photographs, and a live birthday countdown.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

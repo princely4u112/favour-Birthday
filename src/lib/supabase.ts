@@ -14,14 +14,33 @@ import {createClient, type SupabaseClient} from '@supabase/supabase-js';
  * All privileged admin edits/deletes are performed strictly on the server
  * via `server.ts` using your server-only admin passcode and session token.
  */
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as
-  | string
-  | undefined;
+function normalizeSupabaseUrl(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^['"]|['"]$/g, '').trim();
+  if (!cleaned || cleaned.includes('your-project-id')) return null;
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+const supabaseUrl = normalizeSupabaseUrl(
+  import.meta.env.VITE_SUPABASE_URL as string | undefined,
+);
+const supabaseAnonKey = (
+  import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+)
+  ?.trim()
+  .replace(/^['"]|['"]$/g, '')
+  .trim();
 
 const hasValidCredentials =
   Boolean(supabaseUrl && supabaseAnonKey) &&
-  !supabaseUrl!.includes('your-project-id') &&
   !supabaseAnonKey!.includes('your-supabase-anon-key');
 
 export const isSupabaseConfigured = hasValidCredentials;

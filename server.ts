@@ -8,12 +8,10 @@ import express from 'express';
 import type {NextFunction, Request, Response} from 'express';
 import {createClient} from '@supabase/supabase-js';
 import type {SupabaseClient} from '@supabase/supabase-js';
-import {
-  HERO_PORTRAIT_URL,
-  MOCK_MEMORIES,
-  MOCK_MESSAGES,
-} from './src/data/mockData.ts';
 import type {BirthdayMessage, MemoryPhoto} from './src/types/guestbook.ts';
+
+const DEFAULT_HERO_PORTRAIT_URL =
+  '/src/assets/images/hero_favour_portrait_1797580812082.jpg';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -44,11 +42,26 @@ const RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
 const RATE_LIMIT_MAX_ATTEMPTS = 8;
 
 // Optional Supabase admin client (used strictly server-side if configured)
-const supabaseUrl = process.env.VITE_SUPABASE_URL?.trim();
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-const hasSupabaseAdmin =
-  Boolean(supabaseUrl && supabaseServiceKey) &&
-  !supabaseUrl!.includes('your-project-id');
+function normalizeSupabaseUrl(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^['"]|['"]$/g, '').trim();
+  if (!cleaned || cleaned.includes('your-project-id')) return null;
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return null;
+    }
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+const supabaseUrl = normalizeSupabaseUrl(process.env.VITE_SUPABASE_URL);
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim()
+  .replace(/^['"]|['"]$/g, '')
+  .trim();
+const hasSupabaseAdmin = Boolean(supabaseUrl && supabaseServiceKey);
 
 const supabaseAdmin: SupabaseClient | null = hasSupabaseAdmin
   ? createClient(supabaseUrl!, supabaseServiceKey!, {
@@ -254,6 +267,51 @@ function recordFailedLogin(ip: string): void {
   entry.count += 1;
 }
 
+async function readAdminAuthRecordAsync(): Promise<AdminAuthRecord | null> {
+  if (supabaseAdmin) {
+    try {
+      const {data, error} = await supabaseAdmin
+        .from('site_settings')
+        .select('value, updated_at')
+        .eq('key', 'admin_auth')
+        .maybeSingle();
+      if (!error && data && typeof data.value === 'string' && data.value.includes(':')) {
+        return {
+          passwordHash: data.value,
+          createdAt:
+            typeof data.updated_at === 'string'
+              ? data.updated_at
+              : new Date().toISOString(),
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+  return readAdminAuthRecord();
+}
+
+async function writeAdminAuthRecordAtomicAsync(
+  record: AdminAuthRecord,
+): Promise<boolean> {
+  if (supabaseAdmin) {
+    const existing = await readAdminAuthRecordAsync();
+    if (existing) return false;
+    const {error} = await supabaseAdmin.from('site_settings').insert({
+      key: 'admin_auth',
+      value: record.passwordHash,
+      updated_at: record.createdAt,
+    });
+    if (error) {
+      if (error.code === '23505') return false;
+      throw new Error(error.message);
+    }
+    return true;
+  }
+  return writeAdminAuthRecordAtomic(record);
+}
+
 function readContent(): GuestbookContent {
   try {
     if (fs.existsSync(CONTENT_FILE)) {
@@ -264,22 +322,18 @@ function readContent(): GuestbookContent {
           typeof parsed.heroPortraitUrl === 'string' &&
           parsed.heroPortraitUrl.length > 0
             ? parsed.heroPortraitUrl
-            : HERO_PORTRAIT_URL,
-        memories: Array.isArray(parsed.memories)
-          ? parsed.memories
-          : MOCK_MEMORIES,
-        messages: Array.isArray(parsed.messages)
-          ? parsed.messages
-          : MOCK_MESSAGES,
+            : DEFAULT_HERO_PORTRAIT_URL,
+        memories: Array.isArray(parsed.memories) ? parsed.memories : [],
+        messages: Array.isArray(parsed.messages) ? parsed.messages : [],
       };
     }
   } catch {
-    // Fall back to default seeded content
+    // Fall back to empty content when no local file exists yet
   }
   return {
-    heroPortraitUrl: HERO_PORTRAIT_URL,
-    memories: MOCK_MEMORIES.map((m) => ({...m})),
-    messages: MOCK_MESSAGES.map((m) => ({...m})),
+    heroPortraitUrl: DEFAULT_HERO_PORTRAIT_URL,
+    memories: [],
+    messages: [],
   };
 }
 
@@ -288,6 +342,35 @@ function writeContent(content: GuestbookContent): void {
   const tempPath = `${CONTENT_FILE}.${crypto.randomUUID()}.tmp`;
   fs.writeFileSync(tempPath, JSON.stringify(content, null, 2), 'utf8');
   fs.renameSync(tempPath, CONTENT_FILE);
+}
+
+async function fetchHeroPortraitUrl(): Promise<string> {
+  if (!supabaseAdmin) {
+    return readContent().heroPortraitUrl;
+  }
+  const {data, error} = await supabaseAdmin
+    .from('site_settings')
+    .select('value')
+    .eq('key', 'hero_portrait_url')
+    .maybeSingle();
+  if (error || !data || typeof data.value !== 'string' || !data.value.trim()) {
+    return DEFAULT_HERO_PORTRAIT_URL;
+  }
+  return data.value;
+}
+
+async function fetchAllMemories(): Promise<MemoryPhoto[]> {
+  if (!supabaseAdmin) {
+    return readContent().memories;
+  }
+  const {data, error} = await supabaseAdmin
+    .from('memories')
+    .select('id, title, caption, year, location, image_url')
+    .order('created_at', {ascending: false});
+  if (error) {
+    throw new Error(error.message);
+  }
+  return (data ?? []) as MemoryPhoto[];
 }
 
 function isSafeImageMagicBytes(buf: Buffer, mime: string): boolean {
@@ -467,12 +550,15 @@ async function startServer(): Promise<void> {
   // Public read-only content endpoint (never leaks unapproved messages)
   app.get('/api/content', async (_req: Request, res: Response) => {
     try {
-      const content = readContent();
-      const allMessages = await fetchAllMessages();
+      const [heroPortraitUrl, memories, allMessages] = await Promise.all([
+        fetchHeroPortraitUrl(),
+        fetchAllMemories(),
+        fetchAllMessages(),
+      ]);
       const approvedMessages = allMessages.filter((msg) => msg.is_approved);
       res.json({
-        heroPortraitUrl: content.heroPortraitUrl,
-        memories: content.memories,
+        heroPortraitUrl,
+        memories,
         messages: approvedMessages,
         backendMode: supabaseAdmin ? 'supabase' : 'local',
       });
@@ -578,9 +664,9 @@ async function startServer(): Promise<void> {
 
   // --- Hidden Admin Authentication Routes ---
 
-  app.get('/api/admin/status', (req: Request, res: Response) => {
+  app.get('/api/admin/status', async (req: Request, res: Response) => {
     const envPasscodeConfigured = getEnvAdminPasscode() !== null;
-    const storedAuth = readAdminAuthRecord();
+    const storedAuth = await readAdminAuthRecordAsync();
     const token = extractBearerToken(req);
     const isAuthenticated = token ? verifySessionToken(token).valid : false;
 
@@ -592,97 +678,110 @@ async function startServer(): Promise<void> {
   });
 
   // One-time first-run password claim (locks permanently once claimed or if ADMIN_PASSCODE is set)
-  app.post('/api/admin/setup', smallJson, (req: Request, res: Response) => {
-    if (getEnvAdminPasscode() !== null) {
-      res.status(403).json({
-        error: 'Admin passcode is managed by the server environment.',
-      });
-      return;
-    }
-    if (readAdminAuthRecord() !== null) {
-      res.status(409).json({
-        error: 'Admin password has already been set up. Please sign in.',
-      });
-      return;
-    }
-
-    const password =
-      typeof (req.body as Record<string, unknown>)?.password === 'string'
-        ? ((req.body as Record<string, unknown>).password as string).trim()
-        : '';
-
-    if (password.length < 8) {
-      res
-        .status(400)
-        .json({error: 'Choose an admin password of at least 8 characters.'});
-      return;
-    }
-    if (password.length > 128) {
-      res.status(400).json({error: 'Password is too long.'});
-      return;
-    }
-
-    const created = writeAdminAuthRecordAtomic({
-      passwordHash: hashPassword(password),
-      createdAt: new Date().toISOString(),
-    });
-
-    if (!created) {
-      res.status(409).json({
-        error: 'Admin password has already been set up. Please sign in.',
-      });
-      return;
-    }
-
-    const token = issueSessionToken();
-    res.status(201).json({token});
-  });
-
-  app.post('/api/admin/login', smallJson, (req: Request, res: Response) => {
-    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
-    const rate = checkLoginRateLimit(clientIp);
-    if (!rate.allowed) {
-      res.status(429).json({
-        error: `Too many failed attempts. Please wait ${rate.retryAfterSec} seconds.`,
-      });
-      return;
-    }
-
-    const passcode =
-      typeof (req.body as Record<string, unknown>)?.passcode === 'string'
-        ? ((req.body as Record<string, unknown>).passcode as string).trim()
-        : '';
-
-    if (!passcode) {
-      res.status(400).json({error: 'Please enter your admin password.'});
-      return;
-    }
-
-    const envPasscode = getEnvAdminPasscode();
-    let isValid = false;
-
-    if (envPasscode) {
-      isValid = verifyEnvPasscode(passcode, envPasscode);
-    } else {
-      const storedAuth = readAdminAuthRecord();
-      if (!storedAuth) {
-        res.status(400).json({
-          error: 'No admin password has been set yet. Complete setup first.',
+  app.post('/api/admin/setup', smallJson, async (req: Request, res: Response) => {
+    try {
+      if (getEnvAdminPasscode() !== null) {
+        res.status(403).json({
+          error: 'Admin passcode is managed by the server environment.',
         });
         return;
       }
-      isValid = verifyPasswordHash(passcode, storedAuth.passwordHash);
-    }
+      if ((await readAdminAuthRecordAsync()) !== null) {
+        res.status(409).json({
+          error: 'Admin password has already been set up. Please sign in.',
+        });
+        return;
+      }
 
-    if (!isValid) {
-      recordFailedLogin(clientIp);
-      res.status(401).json({error: 'Incorrect admin password.'});
-      return;
-    }
+      const password =
+        typeof (req.body as Record<string, unknown>)?.password === 'string'
+          ? ((req.body as Record<string, unknown>).password as string).trim()
+          : '';
 
-    loginAttempts.delete(clientIp);
-    const token = issueSessionToken();
-    res.json({token});
+      if (password.length < 8) {
+        res
+          .status(400)
+          .json({error: 'Choose an admin password of at least 8 characters.'});
+        return;
+      }
+      if (password.length > 128) {
+        res.status(400).json({error: 'Password is too long.'});
+        return;
+      }
+
+      const created = await writeAdminAuthRecordAtomicAsync({
+        passwordHash: hashPassword(password),
+        createdAt: new Date().toISOString(),
+      });
+
+      if (!created) {
+        res.status(409).json({
+          error: 'Admin password has already been set up. Please sign in.',
+        });
+        return;
+      }
+
+      const token = issueSessionToken();
+      res.status(201).json({token});
+    } catch (err) {
+      res.status(500).json({
+        error:
+          err instanceof Error ? err.message : 'Could not complete admin setup.',
+      });
+    }
+  });
+
+  app.post('/api/admin/login', smallJson, async (req: Request, res: Response) => {
+    try {
+      const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+      const rate = checkLoginRateLimit(clientIp);
+      if (!rate.allowed) {
+        res.status(429).json({
+          error: `Too many failed attempts. Please wait ${rate.retryAfterSec} seconds.`,
+        });
+        return;
+      }
+
+      const passcode =
+        typeof (req.body as Record<string, unknown>)?.passcode === 'string'
+          ? ((req.body as Record<string, unknown>).passcode as string).trim()
+          : '';
+
+      if (!passcode) {
+        res.status(400).json({error: 'Please enter your admin password.'});
+        return;
+      }
+
+      const envPasscode = getEnvAdminPasscode();
+      let isValid = false;
+
+      if (envPasscode) {
+        isValid = verifyEnvPasscode(passcode, envPasscode);
+      } else {
+        const storedAuth = await readAdminAuthRecordAsync();
+        if (!storedAuth) {
+          res.status(400).json({
+            error: 'No admin password has been set yet. Complete setup first.',
+          });
+          return;
+        }
+        isValid = verifyPasswordHash(passcode, storedAuth.passwordHash);
+      }
+
+      if (!isValid) {
+        recordFailedLogin(clientIp);
+        res.status(401).json({error: 'Incorrect admin password.'});
+        return;
+      }
+
+      loginAttempts.delete(clientIp);
+      const token = issueSessionToken();
+      res.json({token});
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Could not sign in.',
+      });
+    }
   });
 
   app.post('/api/admin/logout', (req: Request, res: Response) => {
@@ -700,12 +799,15 @@ async function startServer(): Promise<void> {
 
   app.get('/api/admin/data', requireAdmin, async (_req: Request, res: Response) => {
     try {
-      const content = readContent();
-      const allMessages = await fetchAllMessages();
+      const [heroPortraitUrl, memories, allMessages] = await Promise.all([
+        fetchHeroPortraitUrl(),
+        fetchAllMemories(),
+        fetchAllMessages(),
+      ]);
       res.json({
-        heroPortraitUrl: content.heroPortraitUrl,
-        defaultPortraitUrl: HERO_PORTRAIT_URL,
-        memories: content.memories,
+        heroPortraitUrl,
+        defaultPortraitUrl: DEFAULT_HERO_PORTRAIT_URL,
+        memories,
         messages: allMessages,
         backendMode: supabaseAdmin ? 'supabase' : 'local',
       });
@@ -724,11 +826,26 @@ async function startServer(): Promise<void> {
     async (req: Request, res: Response) => {
       try {
         const bodyObj = (req.body ?? {}) as Record<string, unknown>;
-        const content = readContent();
 
         if (bodyObj.reset === true) {
+          if (supabaseAdmin) {
+            const {error} = await supabaseAdmin
+              .from('site_settings')
+              .upsert({
+                key: 'hero_portrait_url',
+                value: DEFAULT_HERO_PORTRAIT_URL,
+                updated_at: new Date().toISOString(),
+              });
+            if (error) {
+              res.status(500).json({error: error.message});
+              return;
+            }
+            res.json({heroPortraitUrl: DEFAULT_HERO_PORTRAIT_URL});
+            return;
+          }
+          const content = readContent();
           removeUploadedFileIfLocal(content.heroPortraitUrl);
-          content.heroPortraitUrl = HERO_PORTRAIT_URL;
+          content.heroPortraitUrl = DEFAULT_HERO_PORTRAIT_URL;
           writeContent(content);
           res.json({heroPortraitUrl: content.heroPortraitUrl});
           return;
@@ -749,6 +866,21 @@ async function startServer(): Promise<void> {
           return;
         }
 
+        if (supabaseAdmin) {
+          const {error} = await supabaseAdmin.from('site_settings').upsert({
+            key: 'hero_portrait_url',
+            value: uploaded.url,
+            updated_at: new Date().toISOString(),
+          });
+          if (error) {
+            res.status(500).json({error: error.message});
+            return;
+          }
+          res.json({heroPortraitUrl: uploaded.url});
+          return;
+        }
+
+        const content = readContent();
         removeUploadedFileIfLocal(content.heroPortraitUrl);
         content.heroPortraitUrl = uploaded.url;
         writeContent(content);
@@ -797,6 +929,26 @@ async function startServer(): Promise<void> {
           return;
         }
 
+        if (supabaseAdmin) {
+          const {data, error} = await supabaseAdmin
+            .from('memories')
+            .insert({
+              title: title.slice(0, 80),
+              caption: caption.slice(0, 300),
+              year: (year || String(new Date().getFullYear())).slice(0, 12),
+              location: (location || 'Family Memory').slice(0, 60),
+              image_url: uploaded.url,
+            })
+            .select('id, title, caption, year, location, image_url')
+            .single();
+          if (error || !data) {
+            res.status(500).json({error: error?.message || 'Could not save memory.'});
+            return;
+          }
+          res.status(201).json({memory: data});
+          return;
+        }
+
         const newMemory: MemoryPhoto = {
           id: `mem-${crypto.randomUUID().slice(0, 8)}`,
           title: title.slice(0, 80),
@@ -827,6 +979,67 @@ async function startServer(): Promise<void> {
       try {
         const memoryId = req.params.id;
         const bodyObj = (req.body ?? {}) as Record<string, unknown>;
+        const photoDataUrl =
+          typeof bodyObj.photoDataUrl === 'string'
+            ? bodyObj.photoDataUrl
+            : null;
+
+        if (supabaseAdmin) {
+          const {data: existing, error: fetchErr} = await supabaseAdmin
+            .from('memories')
+            .select('id, title, caption, year, location, image_url')
+            .eq('id', memoryId)
+            .maybeSingle();
+          if (fetchErr || !existing) {
+            res.status(404).json({error: 'Memory not found.'});
+            return;
+          }
+          const title =
+            typeof bodyObj.title === 'string' ? bodyObj.title.trim() : existing.title;
+          if (!title) {
+            res.status(400).json({error: 'Please enter a memory title.'});
+            return;
+          }
+          let nextImageUrl = existing.image_url;
+          if (photoDataUrl) {
+            const uploaded = await uploadToSupabaseOrLocal(photoDataUrl);
+            if (!uploaded.url) {
+              res.status(400).json({error: uploaded.error || 'Invalid photo.'});
+              return;
+            }
+            nextImageUrl = uploaded.url;
+          }
+          const {data: updated, error: updateErr} = await supabaseAdmin
+            .from('memories')
+            .update({
+              title: title.slice(0, 80),
+              caption: (typeof bodyObj.caption === 'string'
+                ? bodyObj.caption.trim()
+                : existing.caption
+              ).slice(0, 300),
+              year: (typeof bodyObj.year === 'string'
+                ? bodyObj.year.trim()
+                : existing.year
+              ).slice(0, 12),
+              location: (typeof bodyObj.location === 'string'
+                ? bodyObj.location.trim()
+                : existing.location
+              ).slice(0, 60),
+              image_url: isSafeDisplayUrl(nextImageUrl)
+                ? nextImageUrl
+                : existing.image_url,
+            })
+            .eq('id', memoryId)
+            .select('id, title, caption, year, location, image_url')
+            .single();
+          if (updateErr || !updated) {
+            res.status(500).json({error: updateErr?.message || 'Could not update memory.'});
+            return;
+          }
+          res.json({memory: updated});
+          return;
+        }
+
         const content = readContent();
         const existingIndex = content.memories.findIndex((m) => m.id === memoryId);
         if (existingIndex === -1) {
@@ -847,10 +1060,6 @@ async function startServer(): Promise<void> {
           typeof bodyObj.location === 'string'
             ? bodyObj.location.trim()
             : existing.location;
-        const photoDataUrl =
-          typeof bodyObj.photoDataUrl === 'string'
-            ? bodyObj.photoDataUrl
-            : null;
 
         if (!title) {
           res.status(400).json({error: 'Please enter a memory title.'});
@@ -894,18 +1103,38 @@ async function startServer(): Promise<void> {
   app.delete(
     '/api/admin/memories/:id',
     requireAdmin,
-    (req: Request, res: Response) => {
-      const memoryId = req.params.id;
-      const content = readContent();
-      const target = content.memories.find((m) => m.id === memoryId);
-      if (!target) {
-        res.status(404).json({error: 'Memory not found.'});
-        return;
+    async (req: Request, res: Response) => {
+      try {
+        const memoryId = req.params.id;
+        if (supabaseAdmin) {
+          const {error} = await supabaseAdmin
+            .from('memories')
+            .delete()
+            .eq('id', memoryId);
+          if (error) {
+            res.status(500).json({error: error.message});
+            return;
+          }
+          res.json({success: true});
+          return;
+        }
+
+        const content = readContent();
+        const target = content.memories.find((m) => m.id === memoryId);
+        if (!target) {
+          res.status(404).json({error: 'Memory not found.'});
+          return;
+        }
+        removeUploadedFileIfLocal(target.image_url);
+        content.memories = content.memories.filter((m) => m.id !== memoryId);
+        writeContent(content);
+        res.json({success: true});
+      } catch (err) {
+        res.status(500).json({
+          error:
+            err instanceof Error ? err.message : 'Could not delete memory.',
+        });
       }
-      removeUploadedFileIfLocal(target.image_url);
-      content.memories = content.memories.filter((m) => m.id !== memoryId);
-      writeContent(content);
-      res.json({success: true});
     },
   );
 

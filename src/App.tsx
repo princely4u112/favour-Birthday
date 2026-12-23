@@ -4,9 +4,11 @@ import {Hero} from '@/src/components/Hero';
 import {MemoryGallery} from '@/src/components/MemoryGallery';
 import {MessageForm} from '@/src/components/MessageForm';
 import {MessageWall} from '@/src/components/MessageWall';
-import {HERO_PORTRAIT_URL, MOCK_MEMORIES} from '@/src/data/mockData';
 import {fetchPublicContent} from '@/src/lib/api';
 import type {BirthdayMessage, MemoryPhoto} from '@/src/types/guestbook';
+
+const DEFAULT_HERO_PORTRAIT_URL =
+  '/src/assets/images/hero_favour_portrait_1797580812082.jpg';
 
 function isAdminLocation(): boolean {
   if (typeof window === 'undefined') return false;
@@ -22,9 +24,10 @@ export default function App() {
   // Admin session token lives strictly in React memory (never persisted in localStorage)
   const [adminToken, setAdminToken] = useState<string | null>(null);
 
-  const [heroPortraitUrl, setHeroPortraitUrl] =
-    useState<string>(HERO_PORTRAIT_URL);
-  const [memories, setMemories] = useState<MemoryPhoto[]>(MOCK_MEMORIES);
+  const [heroPortraitUrl, setHeroPortraitUrl] = useState<string>(
+    DEFAULT_HERO_PORTRAIT_URL,
+  );
+  const [memories, setMemories] = useState<MemoryPhoto[]>([]);
   const [messages, setMessages] = useState<BirthdayMessage[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

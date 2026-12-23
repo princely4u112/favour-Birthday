@@ -76,8 +76,23 @@ export function MemoryGallery({memories}: MemoryGalleryProps) {
         </p>
       </div>
 
-      {/* Responsive Curated Grid (read-only for visitors) */}
-      <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      {/* Empty State */}
+      {memories.length === 0 ? (
+        <div className="mt-8 rounded-2xl border border-[#E5DDD0] bg-[#FFFFFF] px-6 py-12 text-center">
+          <ImageIcon
+            className="mx-auto h-8 w-8 text-[#B45344]"
+            aria-hidden="true"
+          />
+          <h3 className="font-display mt-3 text-xl font-semibold text-[#1E1B18]">
+            No gallery photos yet
+          </h3>
+          <p className="mx-auto mt-2 max-w-md text-sm text-[#6E655D]">
+            Cherished family moments will appear here once added.
+          </p>
+        </div>
+      ) : (
+        /* Responsive Curated Grid (read-only for visitors) */
+        <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {memories.map((memory, index) => {
           const isFeatured = index === 0;
           const isFailed = failedImages[memory.id];
@@ -143,6 +158,7 @@ export function MemoryGallery({memories}: MemoryGalleryProps) {
           );
         })}
       </div>
+      )}
 
       {/* Lightbox Modal */}
       {activeMemory && (

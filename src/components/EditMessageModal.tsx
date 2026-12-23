@@ -72,7 +72,7 @@ export function EditMessageModal({
     }
 
     if (file.size > MAX_IMAGE_BYTES) {
-      setError('Photo must be 5 MB or smaller.');
+      setError('Photo must be 15 MB or smaller.');
       event.target.value = '';
       return;
     }
@@ -287,7 +287,7 @@ export function EditMessageModal({
             <span className="block text-sm font-medium text-[#1E1B18]">
               Photo{' '}
               <span className="text-xs font-normal text-[#6E655D]">
-                (Optional · Max 5 MB)
+                (Optional · Max 15 MB)
               </span>
             </span>
 

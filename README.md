@@ -28,7 +28,7 @@ ADMIN_PASSCODE="choose-a-strong-admin-password"
    - `public.memories` (memory gallery photos and captions)
    - `public.site_settings` (featured hero portrait URL + private server-only `admin_auth` password hash)
    - Row Level Security (RLS) policies on all three tables
-   - Public `birthday-photos` storage bucket (5 MB image limit)
+   - Public `birthday-photos` storage bucket (15 MB image limit)
 
 ## Hidden Admin Panel (Owner Only)
 

@@ -21,7 +21,7 @@ interface MessageFormProps {
 }
 
 const MAX_MESSAGE_LENGTH = 800;
-const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
 
 export function MessageForm({nameInputRef}: MessageFormProps) {
   const [authorName, setAuthorName] = useState('');
@@ -59,7 +59,7 @@ export function MessageForm({nameInputRef}: MessageFormProps) {
 
     if (file.size > MAX_FILE_SIZE_BYTES) {
       setFormError(
-        'That photo exceeds the 5 MB limit. Please choose a smaller image.',
+        'That photo exceeds the 15 MB limit. Please choose a smaller image.',
       );
       event.target.value = '';
       return;
@@ -177,7 +177,7 @@ export function MessageForm({nameInputRef}: MessageFormProps) {
                 Include a photo:
               </strong>{' '}
               Optionally attach a family picture or throwback snapshot (up to
-              5 MB).
+              15 MB).
             </p>
             <p>
               <strong className="font-medium text-[#1E1B18]">
@@ -327,7 +327,7 @@ export function MessageForm({nameInputRef}: MessageFormProps) {
                   <span className="block text-sm font-medium text-[#1E1B18]">
                     Add a Photo{' '}
                     <span className="text-xs font-normal text-[#6E655D]">
-                      (Optional · Max 5 MB)
+                      (Optional · Max 15 MB)
                     </span>
                   </span>
 

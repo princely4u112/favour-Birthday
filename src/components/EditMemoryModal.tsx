@@ -78,7 +78,7 @@ export function EditMemoryModal({
     }
 
     if (file.size > MAX_IMAGE_BYTES) {
-      setError('Photo must be 5 MB or smaller.');
+      setError('Photo must be 15 MB or smaller.');
       event.target.value = '';
       return;
     }

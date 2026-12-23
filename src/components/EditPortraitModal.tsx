@@ -61,7 +61,7 @@ export function EditPortraitModal({
     }
 
     if (file.size > MAX_IMAGE_BYTES) {
-      setError('Photo must be 5 MB or smaller.');
+      setError('Photo must be 15 MB or smaller.');
       event.target.value = '';
       return;
     }
@@ -188,7 +188,7 @@ export function EditPortraitModal({
           </label>
 
           <p className="text-center text-xs text-[#6E655D]">
-            JPG, PNG, or WebP · Max 5 MB
+            JPG, PNG, or WebP · Max 15 MB
           </p>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E5DDD0] pt-4">

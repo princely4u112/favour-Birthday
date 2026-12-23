@@ -10,7 +10,7 @@
 --   2. public.memories       (memory gallery photos & captions)
 --   3. public.site_settings  (hero portrait URL + server-only admin password hash)
 -- Storage bucket created:
---   - birthday-photos        (public read, 5 MB max, images only)
+--   - birthday-photos        (public read, 15 MB max, images only)
 -- ============================================================================
 
 -- Ensure UUID generation is available
@@ -108,14 +108,14 @@ create policy "Public can read hero portrait setting"
   using (key = 'hero_portrait_url');
 
 -- ----------------------------------------------------------------------------
--- 4. Public Storage Bucket for Uploaded Photos (5 MB max)
+-- 4. Public Storage Bucket for Uploaded Photos (15 MB max)
 -- ----------------------------------------------------------------------------
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
   'birthday-photos',
   'birthday-photos',
   true,
-  5242880, -- 5 MB
+  15728640, -- 15 MB
   array['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 )
 on conflict (id) do update
@@ -134,7 +134,7 @@ create policy "Public can view birthday photos"
   to anon, authenticated
   using (bucket_id = 'birthday-photos');
 
--- Allow guests to upload photos when submitting a wish (bucket limits to 5 MB images)
+-- Allow guests to upload photos when submitting a wish (bucket limits to 15 MB images)
 create policy "Public can upload birthday photos"
   on storage.objects
   for insert

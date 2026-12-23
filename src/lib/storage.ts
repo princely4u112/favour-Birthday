@@ -1,4 +1,4 @@
-export const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
+export const MAX_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB
 
 /**
  * Validates and converts an image File into an optimized base64 data URL
@@ -16,7 +16,7 @@ export function fileToOptimizedDataUrl(
     }
 
     if (file.size > MAX_IMAGE_BYTES) {
-      reject(new Error('Photo must be 5 MB or smaller.'));
+      reject(new Error('Photo must be 15 MB or smaller.'));
       return;
     }
 

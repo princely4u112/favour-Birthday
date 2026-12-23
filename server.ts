@@ -32,7 +32,7 @@ const SESSION_SECRET =
     : crypto.randomBytes(32).toString('hex');
 
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // 15 MB
 const MAX_MESSAGE_LENGTH = 800;
 
 // In-memory revoked token IDs and login rate limiter
@@ -419,7 +419,7 @@ function saveDataUrlImage(dataUrl: string): {url?: string; error?: string} {
 
   const buffer = Buffer.from(base64Data, 'base64');
   if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
-    return {error: 'Photo must be 5 MB or smaller.'};
+    return {error: 'Photo must be 15 MB or smaller.'};
   }
   if (!isSafeImageMagicBytes(buffer, mime)) {
     return {error: 'The uploaded file does not appear to be a valid image.'};
@@ -452,7 +452,7 @@ async function uploadToSupabaseOrLocal(
   const ext = ALLOWED_IMAGE_MIME[mime];
   const buffer = Buffer.from(match[2], 'base64');
   if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
-    return {error: 'Photo must be 5 MB or smaller.'};
+    return {error: 'Photo must be 15 MB or smaller.'};
   }
   if (!isSafeImageMagicBytes(buffer, mime)) {
     return {error: 'The uploaded file does not appear to be a valid image.'};
@@ -526,7 +526,7 @@ async function startServer(): Promise<void> {
   app.set('trust proxy', 1);
 
   const smallJson = express.json({limit: '256kb'});
-  const uploadJson = express.json({limit: '10mb'});
+  const uploadJson = express.json({limit: '25mb'});
 
   // Serve uploaded photos with strict path confinement
   app.get('/api/uploads/:filename', (req: Request, res: Response) => {
